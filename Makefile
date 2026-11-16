@@ -4,6 +4,8 @@
 # Usage:
 #   make build               compile RTL into Questa work library
 #   make asm                 assemble all tests/*/*.s -> .mem
+#   make program PROGRAM=... assemble one programs/*/*.s -> .mem
+#   make programs            assemble every programs/*/*.s -> .mem
 #   make run TEST=fibonacci  run one LED self-checking test
 #   make test                run every LED self-checking test
 #   make clean               remove build artefacts
@@ -27,6 +29,9 @@ SRC      := $(wildcard src/*.sv)
 
 # Each subdir of tests/ containing a .s file is a test.
 TESTS    := $(notdir $(patsubst %/,%,$(dir $(wildcard tests/*/*.s))))
+
+# Each subdir of programs/ containing a same-named .s file is an FPGA program.
+PROGRAMS := $(notdir $(patsubst %/,%,$(dir $(wildcard programs/*/*.s))))
 
 # ---- Default target ----------------------------------------------
 .PHONY: all
@@ -53,6 +58,30 @@ $(foreach t,$(TESTS),$(eval $(call ASM_template,$(t))))
 
 .PHONY: asm
 asm: $(foreach t,$(TESTS),tests/$(t)/$(t).mem)
+
+# ---- Assemble standalone FPGA programs --------------------------
+define PROGRAM_ASM_template
+programs/$(1)/$(1).mem: programs/$(1)/$(1).s tests/link.ld
+	@$$(AS) $$(ASFLAGS) -o programs/$(1)/$(1).o programs/$(1)/$(1).s
+	@$$(LD) $$(LDFLAGS) -o programs/$(1)/$(1).elf programs/$(1)/$(1).o
+	@$$(OBJCOPY) -O binary programs/$(1)/$(1).elf programs/$(1)/$(1).bin
+	@od -An -tx4 -v -w4 programs/$(1)/$(1).bin > programs/$(1)/$(1).mem
+	@echo "[PROGRAM] $(1)"
+endef
+$(foreach p,$(PROGRAMS),$(eval $(call PROGRAM_ASM_template,$(p))))
+
+.PHONY: program
+program:
+	@if [ -z "$(PROGRAM)" ]; then \
+	  echo "Usage: make program PROGRAM=<name>  (one of: $(PROGRAMS))"; exit 1; \
+	fi
+	@if [ ! -f "programs/$(PROGRAM)/$(PROGRAM).s" ]; then \
+	  echo "Unknown program: $(PROGRAM)  (one of: $(PROGRAMS))"; exit 1; \
+	fi
+	@$(MAKE) -s programs/$(PROGRAM)/$(PROGRAM).mem
+
+.PHONY: programs
+programs: $(foreach p,$(PROGRAMS),programs/$(p)/$(p).mem)
 
 # ---- Run a single test -------------------------------------------
 .PHONY: run
@@ -108,8 +137,10 @@ clean:
 	rm -rf work transcript vsim.wlf
 	rm -f  tests/*/sim.log
 	rm -f  tests/*/*.o tests/*/*.elf tests/*/*.bin
+	rm -f  programs/*/*.o programs/*/*.elf programs/*/*.bin
 	# .mem files are kept; remove with `make distclean` if desired
 
 .PHONY: distclean
 distclean: clean
 	rm -f tests/*/*.mem
+	rm -f programs/*/*.mem
