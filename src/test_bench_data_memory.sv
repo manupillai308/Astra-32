@@ -26,6 +26,33 @@ module test_bench_data_memory();
   logic [LED_WIDTH-1:0] mmio_led;
   logic uart_rx;
   logic uart_tx;
+  wire spi_sck;
+  wire [1:0] spi_cs;
+  logic spi_reply_bit = 1'b1;
+  wire spi_miso = spi_cs[0] ? 1'b1 : spi_reply_bit;
+
+  // Mode 0, MSB first. The ROM holds CS0 across the entire response.
+  initial begin : spi_device
+    string path;
+    integer fd;
+    logic [7:0] data;
+    if ($value$plusargs("SPI_RX_FILE=%s", path)) begin
+      fd = $fopen(path, "r");
+      if (!fd) $fatal(1, "Cannot open SPI response file %s", path);
+      wait (reset_n && spi_cs[0] === 1'b0);
+      while ($fscanf(fd, "%h", data) == 1) begin
+        for (int bit_idx = 7; bit_idx >= 0; bit_idx--) begin
+          spi_reply_bit = data[bit_idx];
+          @(posedge spi_sck);
+          if (spi_cs[0] !== 1'b0) $fatal(1, "SPI response interrupted");
+          @(negedge spi_sck);
+        end
+      end
+      if (!$feof(fd)) $fatal(1, "Malformed SPI response file %s", path);
+      $fclose(fd);
+      spi_reply_bit = 1'b1;
+    end
+  end
   logic [7:0] uart_tx_bytes [0:UART_MAX_CAPTURED_BYTES-1];
   integer uart_tx_count = 0;
   integer uart_rx_stimulus;
@@ -75,7 +102,8 @@ module test_bench_data_memory();
     .reset_n(reset_n),
     .mmio_led(mmio_led),
     .uart_rx(uart_rx),
-    .uart_tx(uart_tx)
+    .uart_tx(uart_tx),
+    .spi_miso(spi_miso), .spi_mosi(), .spi_sck(spi_sck), .spi_cs(spi_cs)
   );
 
   always @(posedge clk) begin

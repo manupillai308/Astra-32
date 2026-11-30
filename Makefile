@@ -104,7 +104,7 @@ run: build
 	  mmio_uart_rx_poll) uart_arg="+UART_RX_BYTE=41" ;; \
 	  mmio_uart_rx_interrupt) uart_arg="+UART_RX_BYTE=5a" ;; \
 	esac; \
-	$(VSIM) +PROGRAM=tests/$(TEST)/$(TEST).mem $$uart_arg $(SIM_TOP)
+	$(VSIM) +PROGRAM=tests/$(TEST)/$(TEST).mem $$uart_arg $(if $(wildcard tests/$(TEST)/spi_rx.hex),+SPI_RX_FILE=tests/$(TEST)/spi_rx.hex) $(SIM_TOP)
 
 # ---- Full regression ---------------------------------------------
 # Runs every LED self-checking test and prints pass/fail summary.
@@ -119,7 +119,8 @@ test: build asm
 	    mmio_uart_rx_poll) uart_arg="+UART_RX_BYTE=41" ;; \
 	    mmio_uart_rx_interrupt) uart_arg="+UART_RX_BYTE=5a" ;; \
 	  esac; \
-	  $(VSIM) +PROGRAM=tests/$$t/$$t.mem $$uart_arg $(SIM_TOP) > tests/$$t/sim.log 2>&1; \
+	  spi_arg=""; if [ -f tests/$$t/spi_rx.hex ]; then spi_arg="+SPI_RX_FILE=tests/$$t/spi_rx.hex"; fi; \
+	  $(VSIM) +PROGRAM=tests/$$t/$$t.mem $$uart_arg $$spi_arg $(SIM_TOP) > tests/$$t/sim.log 2>&1; \
 	  sim_status=$$?; \
 	  ok=1; \
 	  if [ $$sim_status -ne 0 ]; then \

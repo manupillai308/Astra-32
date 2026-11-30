@@ -21,7 +21,11 @@ module top_data_memory #(
   input  logic                 reset_n,
   output logic [LED_WIDTH-1:0] mmio_led,
   input  logic                 uart_rx,
-  output logic                 uart_tx
+  output logic                 uart_tx,
+  input  logic                 spi_miso,
+  output logic                 spi_mosi,
+  output logic                 spi_sck,
+  output logic [1:0]           spi_cs
 );
 
 logic        cpu_imem_req;
@@ -116,7 +120,8 @@ bus_data_memory #(
   .plic_meip            (plic_meip),
   .plic_seip            (plic_seip),
   .uart_rx              (uart_rx),
-  .uart_tx              (uart_tx)
+  .uart_tx              (uart_tx),
+  .spi_miso(spi_miso), .spi_mosi(spi_mosi), .spi_sck(spi_sck), .spi_cs(spi_cs)
 );
 
 endmodule
