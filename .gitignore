@@ -5,6 +5,7 @@
 *.bkp
 *.run
 work/
+work_spi/
 CLAUDE.md
 transcript
 *.elf

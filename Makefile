@@ -8,6 +8,7 @@
 #   make programs            assemble every programs/*/*.s -> .mem
 #   make run TEST=fibonacci  run one LED self-checking test
 #   make test                run every LED self-checking test
+#   make test-spi-rtl        run the standalone SPI controller tests
 #   make clean               remove build artefacts
 # ============================================================
 
@@ -43,6 +44,13 @@ all: test
 build:
 	@vlib work 2>/dev/null || true
 	@vlog -sv src/risc_pkg.sv $(SRC)
+
+# ---- Standalone peripheral tests ---------------------------------
+.PHONY: test-spi-rtl
+test-spi-rtl:
+	@vlib work_spi 2>/dev/null || true
+	@vlog -sv -work work_spi src/mmio_spi.sv tests/mmio_spi_tb.sv
+	@vsim -c -voptargs="+acc" -do "run -all; quit" work_spi.mmio_spi_tb
 
 # ---- Assemble all .s -> .mem -------------------------------------
 # Per-test rules generated via eval so dependency tracking works.
@@ -134,7 +142,7 @@ test: build asm
 # ---- Clean -------------------------------------------------------
 .PHONY: clean
 clean:
-	rm -rf work transcript vsim.wlf
+	rm -rf work work_spi transcript vsim.wlf
 	rm -f  tests/*/sim.log
 	rm -f  tests/*/*.o tests/*/*.elf tests/*/*.bin
 	rm -f  programs/*/*.o programs/*/*.elf programs/*/*.bin
