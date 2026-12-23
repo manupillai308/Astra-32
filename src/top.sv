@@ -13,6 +13,7 @@ module top #(
   parameter int PLIC_PRIORITY_WIDTH = 3,
   parameter LED_BASE_ADDR = 32'h1000_0000,
   parameter UART_BASE_ADDR = 32'h1000_0010,
+  parameter SPI_BASE_ADDR = 32'h1000_1000,
   parameter int CLK_HZ = 12_000_000,
   parameter int UART_BAUD = 115_200,
   parameter int ITLB_ENTRY_COUNT = 16,
@@ -25,6 +26,10 @@ module top #(
   output logic [LED_WIDTH-1:0] mmio_led,
   input  logic                 uart_rx,
   output logic                 uart_tx,
+  input  logic                 spi_miso,
+  output logic                 spi_mosi,
+  output logic                 spi_sck,
+  output logic [1:0]           spi_cs,
 
   output logic [27:0]          app_addr,
   output logic [2:0]           app_cmd,
@@ -109,6 +114,7 @@ bus #(
   .PLIC_PRIORITY_WIDTH(PLIC_PRIORITY_WIDTH),
   .LED_BASE_ADDR  (LED_BASE_ADDR),
   .UART_BASE_ADDR (UART_BASE_ADDR),
+  .SPI_BASE_ADDR  (SPI_BASE_ADDR),
   .CLK_HZ         (CLK_HZ),
   .UART_BAUD      (UART_BAUD)
 ) u_bus (
@@ -138,6 +144,10 @@ bus #(
   .plic_seip             (plic_seip),
   .uart_rx               (uart_rx),
   .uart_tx               (uart_tx),
+  .spi_miso              (spi_miso),
+  .spi_mosi              (spi_mosi),
+  .spi_sck               (spi_sck),
+  .spi_cs                (spi_cs),
   .app_addr              (app_addr),
   .app_cmd               (app_cmd),
   .app_en                (app_en),

@@ -131,7 +131,9 @@ proc cpu_run_one_test {test_name} {
     set sim_status [catch {
         file copy -force $program [file join [cpu_xsim_dir] machine_code.mem]
         set uart_stimulus [file join [cpu_xsim_dir] uart_rx_stimulus.hex]
+        set spi_stimulus [file join [cpu_xsim_dir] spi_rx_stimulus.hex]
         file delete -force $uart_stimulus
+        file delete -force $spi_stimulus
         if {$test_name eq "mmio_uart_rx_poll"} {
             set stimulus_fh [open $uart_stimulus w]
             puts $stimulus_fh "41"
@@ -140,6 +142,10 @@ proc cpu_run_one_test {test_name} {
             set stimulus_fh [open $uart_stimulus w]
             puts $stimulus_fh "5a"
             close $stimulus_fh
+        }
+        set test_spi_stimulus [file join $test_dir spi_rx.hex]
+        if {[file exists $test_spi_stimulus]} {
+            file copy -force $test_spi_stimulus $spi_stimulus
         }
         puts "  Simulating $test_name"
         cpu_run_xsim_script simulate

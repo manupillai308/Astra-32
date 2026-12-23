@@ -5,6 +5,7 @@ module fpga_top #(
   parameter int ITLB_ENTRY_COUNT = 16,
   parameter int DTLB_ENTRY_COUNT = 16,
   parameter logic [31:0] PLIC_BASE_ADDR = 32'h0c00_0000,
+  parameter logic [31:0] SPI_BASE_ADDR = 32'h1000_1000,
   parameter int PLIC_SOURCE_COUNT = 8,
   parameter int PLIC_PRIORITY_WIDTH = 3
 )(
@@ -35,6 +36,10 @@ module fpga_top #(
 
   input logic uart_rx,
   output logic uart_tx,
+  input logic spi_miso,
+  output logic spi_mosi,
+  output logic spi_sck,
+  output logic [1:0] spi_cs,
   output logic [3:0] led
 );
 
@@ -240,6 +245,7 @@ top #(
   .LED_WIDTH      (3),
   .LED_BASE_ADDR  (32'h1000_0000),
   .UART_BASE_ADDR (32'h1000_0010),
+  .SPI_BASE_ADDR  (SPI_BASE_ADDR),
   .PLIC_BASE_ADDR (PLIC_BASE_ADDR),
   .PLIC_SOURCE_COUNT(PLIC_SOURCE_COUNT),
   .PLIC_PRIORITY_WIDTH(PLIC_PRIORITY_WIDTH),
@@ -255,6 +261,10 @@ top #(
   .mmio_led (mmio_led),
   .uart_rx (uart_rx),
   .uart_tx (uart_tx),
+  .spi_miso (spi_miso),
+  .spi_mosi (spi_mosi),
+  .spi_sck (spi_sck),
+  .spi_cs (spi_cs),
   .app_addr (app_addr),
   .app_cmd (app_cmd),
   .app_en (app_en),

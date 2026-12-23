@@ -26,6 +26,10 @@ module test_bench();
   integer cycle_count = 0;
   logic uart_rx;
   logic uart_tx;
+  wire spi_sck;
+  wire [1:0] spi_cs;
+  logic spi_reply_bit = 1'b1;
+  wire spi_miso = spi_cs[0] ? 1'b1 : spi_reply_bit;
   logic [3:0] led;
   logic [LED_WIDTH-1:0] mmio_led;
   logic [7:0] uart_tx_bytes [0:UART_MAX_CAPTURED_BYTES-1];
@@ -33,6 +37,36 @@ module test_bench();
   integer uart_rx_stimulus;
   integer uart_rx_stimulus_valid;
   integer uart_rx_stimulus_file;
+
+  // Mode 0, MSB first. The simulated device returns bytes from the stimulus
+  // file while CS0 remains asserted by the test program.
+  initial begin : spi_device
+    string path;
+    integer fd;
+    integer stimulus_requested;
+    logic [7:0] data;
+
+    stimulus_requested = $value$plusargs("SPI_RX_FILE=%s", path);
+    if (!stimulus_requested) path = "spi_rx_stimulus.hex";
+    fd = $fopen(path, "r");
+
+    if (fd) begin
+      wait (soc_reset_n && spi_cs[0] === 1'b0);
+      while ($fscanf(fd, "%h", data) == 1) begin
+        for (int bit_idx = 7; bit_idx >= 0; bit_idx--) begin
+          spi_reply_bit = data[bit_idx];
+          @(posedge spi_sck);
+          if (spi_cs[0] !== 1'b0) $fatal(1, "SPI response interrupted");
+          @(negedge spi_sck);
+        end
+      end
+      if (!$feof(fd)) $fatal(1, "Malformed SPI response file %s", path);
+      $fclose(fd);
+      spi_reply_bit = 1'b1;
+    end else if (stimulus_requested) begin
+      $fatal(1, "Cannot open SPI response file %s", path);
+    end
+  end
 
   wire [15:0] ddr3_dq;
   wire [1:0]  ddr3_dqs_n;
@@ -111,6 +145,10 @@ module test_bench();
     .ddr3_odt(ddr3_odt),
     .uart_rx(uart_rx),
     .uart_tx(uart_tx),
+    .spi_miso(spi_miso),
+    .spi_mosi(),
+    .spi_sck(spi_sck),
+    .spi_cs(spi_cs),
     .led(led)
   );
 
