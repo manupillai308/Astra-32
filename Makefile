@@ -4,8 +4,8 @@
 # Usage:
 #   make build               compile RTL into Questa work library
 #   make asm                 assemble all tests/*/*.s -> .mem
-#   make program PROGRAM=... assemble one programs/*/*.s -> .mem
-#   make programs            assemble every programs/*/*.s -> .mem
+#   make program PROGRAM=... build one programs/* program -> .mem
+#   make programs            build every program -> .mem
 #   make run TEST=fibonacci  run one LED self-checking test
 #   make test                run every LED self-checking test
 #   make test-spi-rtl        run the standalone SPI controller tests
@@ -16,10 +16,15 @@ SHELL := /bin/bash
 
 # ---- Tooling -----------------------------------------------------
 AS       := riscv64-unknown-elf-as
+CC       := riscv64-unknown-elf-gcc
 LD       := riscv64-unknown-elf-ld
 OBJCOPY  := riscv64-unknown-elf-objcopy
 
 ASFLAGS  := -march=rv32ima_zicsr_zifencei -mabi=ilp32
+CFLAGS   := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -Os \
+            -ffreestanding -fno-builtin -fno-pic -fno-stack-protector \
+            -fno-unwind-tables -fno-asynchronous-unwind-tables \
+            -msmall-data-limit=0
 LDFLAGS  := -m elf32lriscv -T tests/link.ld
 
 VSIM     := vsim -c -voptargs="+acc" -do "run -all; quit"
@@ -31,8 +36,10 @@ SRC      := $(wildcard src/*.sv)
 # Each subdir of tests/ containing a .s file is a test.
 TESTS    := $(notdir $(patsubst %/,%,$(dir $(wildcard tests/*/*.s))))
 
-# Each subdir of programs/ containing a same-named .s file is an FPGA program.
-PROGRAMS := $(notdir $(patsubst %/,%,$(dir $(wildcard programs/*/*.s))))
+# Each program directory contains a same-named assembly or C source file.
+ASM_PROGRAMS := $(notdir $(patsubst %/,%,$(dir $(wildcard programs/*/*.s))))
+C_PROGRAMS := $(notdir $(patsubst %/,%,$(dir $(wildcard programs/*/*.c))))
+PROGRAMS := $(sort $(ASM_PROGRAMS) $(C_PROGRAMS))
 
 # ---- Default target ----------------------------------------------
 .PHONY: all
@@ -76,17 +83,29 @@ programs/$(1)/$(1).mem: programs/$(1)/$(1).s tests/link.ld
 	@od -An -tx4 -v -w4 programs/$(1)/$(1).bin > programs/$(1)/$(1).mem
 	@echo "[PROGRAM] $(1)"
 endef
-$(foreach p,$(PROGRAMS),$(eval $(call PROGRAM_ASM_template,$(p))))
+$(foreach p,$(ASM_PROGRAMS),$(eval $(call PROGRAM_ASM_template,$(p))))
 
 .PHONY: program
 program:
 	@if [ -z "$(PROGRAM)" ]; then \
 	  echo "Usage: make program PROGRAM=<name>  (one of: $(PROGRAMS))"; exit 1; \
 	fi
-	@if [ ! -f "programs/$(PROGRAM)/$(PROGRAM).s" ]; then \
+	@if [ ! -f "programs/$(PROGRAM)/$(PROGRAM).s" ] && \
+	    [ ! -f "programs/$(PROGRAM)/$(PROGRAM).c" ]; then \
 	  echo "Unknown program: $(PROGRAM)  (one of: $(PROGRAMS))"; exit 1; \
 	fi
 	@$(MAKE) -s programs/$(PROGRAM)/$(PROGRAM).mem
+
+# ---- Assemble freestanding C FPGA programs ----------------------
+define C_PROGRAM_template
+programs/$(1)/$(1).mem: programs/$(1)/$(1).c tests/link.ld
+	@$$(CC) $$(CFLAGS) -c -o programs/$(1)/$(1).o programs/$(1)/$(1).c
+	@$$(LD) $$(LDFLAGS) -o programs/$(1)/$(1).elf programs/$(1)/$(1).o
+	@$$(OBJCOPY) -O binary programs/$(1)/$(1).elf programs/$(1)/$(1).bin
+	@od -An -tx4 -v -w4 programs/$(1)/$(1).bin > programs/$(1)/$(1).mem
+	@echo "[C PROGRAM] $(1)"
+endef
+$(foreach p,$(C_PROGRAMS),$(eval $(call C_PROGRAM_template,$(p))))
 
 .PHONY: programs
 programs: $(foreach p,$(PROGRAMS),programs/$(p)/$(p).mem)
