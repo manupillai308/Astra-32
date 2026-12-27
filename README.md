@@ -6,8 +6,12 @@ The goal is not to build the fastest processor. The goal is to keep the CPU,
 memory system, peripherals, and boot process simple enough to study while
 still building a complete Linux-capable system.
 
-The current core implements **RV32IM_Zicsr_Zifencei** and supports machine,
+The current core implements **RV32IMA_Zicsr_Zifencei** and supports machine,
 supervisor, and user privilege modes.
+
+The programmer-facing memory map, CSR behavior, interrupt topology, and
+peripheral register definitions are documented in the
+[`Astra-32 SoC Hardware Reference`](docs/Astra-32-SoC-Hardware-Reference.md).
 
 >[!IMPORTANT]
 > This is still a work in progress 🚧. It does not boot Linux yet.
@@ -23,6 +27,7 @@ supervisor, and user privilege modes.
 - [x] Branch, trap, and interrupt pipeline flushing
 - [x] Multi-cycle memory and execution stalls
 - [x] RV32M multiply, divide, and remainder instructions
+- [x] RV32A load-reserved/store-conditional and atomic memory operations
 - [x] Zicsr CSR instructions
 - [x] `FENCE` and `FENCE.I`
 
@@ -49,13 +54,17 @@ supervisor, and user privilege modes.
 - [x] CPU-to-DDR clock-domain crossing
 - [x] Instruction fetch and data access from DDR-backed RAM
 - [x] Byte, half-word, and word memory operations
+- [x] Sv32 virtual memory with hardware page-table walking
+- [x] Separate instruction and data TLBs
 
 ### SoC Peripherals
 
 - [x] Address-decoded system bus
 - [x] Memory-mapped LED register
-- [x] UART transmitter and status register
+- [x] UART transmitter, receiver FIFO, and RX interrupt
 - [x] CLINT-style `mtime`, `mtimecmp`, and software interrupts
+- [x] PLIC with machine and supervisor contexts
+- [x] FIFO-backed SPI controller and SD card communication
 - [x] FPGA clock and reset integration
 
 ### Verification
@@ -121,7 +130,9 @@ fpga_top
         |-- boot ROM
         |-- DDR memory interface
         |-- CLINT
+        |-- PLIC
         |-- UART
+        |-- SPI
         `-- LED MMIO
 ```
 
@@ -131,9 +142,8 @@ DDR memory interface intended for the FPGA.
 
 ## Pending Work
 
-- [ ] RV32A atomic extension
-- [ ] Sv32 virtual memory and memory protection
-- [ ] Remaining platform peripherals and interrupts
+- [ ] Physical memory protection
+- [ ] Additional platform peripherals
 - [ ] Firmware and boot flow
 - [ ] OpenSBI and Linux bring-up
 - [ ] Caches and performance work
