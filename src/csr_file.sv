@@ -35,6 +35,8 @@ module csr_file (
   output logic        mstatus_sum,
   output logic        mstatus_mxr,
   output logic        mstatus_tvm,
+  output logic        mstatus_tw,
+  output logic        interrupt_wake,
   output logic        trap_to_supervisor,
   output logic        sret_blocked,
   output privilege_mode_t current_privilege
@@ -188,6 +190,7 @@ assign mstatus_mpp = privilege_mode_t'(mstatus_q[MSTATUS_MPP_MSB:MSTATUS_MPP_LSB
 assign mstatus_sum = mstatus_q[MSTATUS_SUM_BIT];
 assign mstatus_mxr = mstatus_q[MSTATUS_MXR_BIT];
 assign mstatus_tvm = mstatus_q[MSTATUS_TVM_BIT];
+assign mstatus_tw = mstatus_q[MSTATUS_TW_BIT];
 assign current_privilege = current_privilege_q;
 assign sret_blocked = (current_privilege_q == PRIVILEGE_S) &&
                       mstatus_q[MSTATUS_TSR_BIT];
@@ -200,6 +203,7 @@ assign sstatus_value = mstatus_q & SSTATUS_MASK;
 assign sie_value = mie_q & mideleg_q & SUPERVISOR_IRQ_MASK;
 assign sip_value = mip_value & mideleg_q & SUPERVISOR_IRQ_MASK;
 assign enabled_pending = mip_value & mie_q;
+assign interrupt_wake = (enabled_pending != 32'h0);
 assign machine_enabled_pending = enabled_pending & ~mideleg_q;
 assign supervisor_enabled_pending = enabled_pending & mideleg_q;
 

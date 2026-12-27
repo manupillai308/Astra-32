@@ -84,9 +84,10 @@ logic        retire_squash;
 logic [31:0] redirect_target;
 logic        retire_barrier_resume_redirect;
 
-typedef enum logic [1:0] {
+typedef enum logic [2:0] {
   RETIRE_BARRIER_IDLE,
   RETIRE_BARRIER_DRAIN,
+  RETIRE_BARRIER_SLEEP,
   RETIRE_BARRIER_IRQ_SYNC,
   RETIRE_BARRIER_RECHECK
 } retire_barrier_state_t;
@@ -142,6 +143,7 @@ logic        id_uses_rs1, id_uses_rs2;
 logic        id_csr_req, id_csr_imm_sel;
 logic        id_fence_i;
 logic        id_sfence_vma;
+logic        id_wfi;
 logic        id_mul_div_req;
 logic        id_atomic_req;
 csr_op_t     id_csr_op;
@@ -170,6 +172,7 @@ logic        mret_commit;
 logic        sret_commit;
 logic        fence_i_commit;
 logic        sfence_vma_commit;
+logic        wfi_commit;
 logic        retire_commit;
 logic        instret_commit;
 logic        mem_wb_committed;
@@ -220,6 +223,7 @@ logic        ex_illegal_csr_access;
 logic        ex_illegal_mret;
 logic        ex_illegal_sret;
 logic        ex_illegal_sfence_vma;
+logic        ex_illegal_wfi;
 logic [31:0] ex_system_instruction;
 privilege_mode_t current_privilege;
 retire_action_t ex_retire_action;
@@ -236,9 +240,11 @@ privilege_mode_t csr_mstatus_mpp;
 logic        csr_mstatus_sum;
 logic        csr_mstatus_mxr;
 logic        csr_mstatus_tvm;
+logic        csr_mstatus_tw;
 logic        trap_to_supervisor;
 logic        csr_sret_blocked;
 logic        irq_valid;
+logic        interrupt_wake;
 interrupt_cause_t irq_cause;
 logic [31:0] interrupt_mepc;
 logic [31:0] trap_tvec;
@@ -295,6 +301,8 @@ always_comb begin
     ex_retire_barrier_action = RETIRE_BARRIER_FENCE_I;
   end else if (id_ex.valid && id_ex.sfence_vma && !ex_illegal_sfence_vma) begin
     ex_retire_barrier_action = RETIRE_BARRIER_SFENCE_VMA;
+  end else if (id_ex.valid && id_ex.wfi && !ex_illegal_wfi) begin
+    ex_retire_barrier_action = RETIRE_BARRIER_WFI;
   end
 end
 
@@ -308,7 +316,8 @@ assign retire_barrier_commit = (retire_barrier_state_q == RETIRE_BARRIER_DRAIN) 
                                  (mret_commit || sret_commit)) ||
                                 ((retire_barrier_action_q == RETIRE_BARRIER_INTERRUPT_RECHECK) && csr_commit) ||
                                 ((retire_barrier_action_q == RETIRE_BARRIER_FENCE_I) && fence_i_commit) ||
-                                ((retire_barrier_action_q == RETIRE_BARRIER_SFENCE_VMA) && sfence_vma_commit));
+                                ((retire_barrier_action_q == RETIRE_BARRIER_SFENCE_VMA) && sfence_vma_commit) ||
+                                ((retire_barrier_action_q == RETIRE_BARRIER_WFI) && wfi_commit));
 assign sfence_vma_flush = sfence_vma_commit;
 
 // --------------------------------------------------------
@@ -412,7 +421,10 @@ always_ff @(posedge clk or negedge reset_n) begin
 
       RETIRE_BARRIER_DRAIN: begin
         if (retire_barrier_commit) begin
-          if ((retire_barrier_action_q == RETIRE_BARRIER_TRAP_RETURN) ||
+          if (retire_barrier_action_q == RETIRE_BARRIER_WFI) begin
+            retire_barrier_state_q <= interrupt_wake ? RETIRE_BARRIER_IRQ_SYNC :
+                                                       RETIRE_BARRIER_SLEEP;
+          end else if ((retire_barrier_action_q == RETIRE_BARRIER_TRAP_RETURN) ||
               (retire_barrier_action_q == RETIRE_BARRIER_INTERRUPT_RECHECK)) begin
             retire_barrier_state_q <= RETIRE_BARRIER_IRQ_SYNC;
           end else begin
@@ -424,8 +436,14 @@ always_ff @(posedge clk or negedge reset_n) begin
         end
       end
 
-      // CSR writes and trap returns update interrupt eligibility at commit.
-      // Allow the registered CSR interrupt decision to observe that new state.
+      RETIRE_BARRIER_SLEEP: begin
+        if (interrupt_wake) begin
+          retire_barrier_state_q <= RETIRE_BARRIER_IRQ_SYNC;
+        end
+      end
+
+      // Allow the registered interrupt decision to observe CSR/trap-return
+      // updates or the interrupt that woke WFI before rechecking eligibility.
       RETIRE_BARRIER_IRQ_SYNC: begin
         retire_barrier_state_q <= RETIRE_BARRIER_RECHECK;
       end
@@ -568,6 +586,7 @@ control u_control (
     .funct7           (id_funct7),
     .opcode           (id_opcode),
     .csr_addr         (id_csr_addr),
+    .rs1_addr         (id_rs1_addr),
     .rs2_addr         (id_rs2_addr),
     .rd_addr          (id_rd_addr),
 
@@ -588,6 +607,7 @@ control u_control (
     .csr_imm_sel      (id_csr_imm_sel),
     .fence_i          (id_fence_i),
     .sfence_vma       (id_sfence_vma),
+    .wfi              (id_wfi),
     .mul_div_req      (id_mul_div_req),
     .mul_div_op       (id_mul_div_op),
     .atomic_req       (id_atomic_req),
@@ -606,6 +626,8 @@ assign mret_commit = retire_commit && (mem_wb.retire_action == RETIRE_MRET);
 assign sret_commit = retire_commit && (mem_wb.retire_action == RETIRE_SRET);
 assign fence_i_commit = retire_commit && mem_wb.fence_i;
 assign sfence_vma_commit = retire_commit && mem_wb.sfence_vma;
+assign wfi_commit = retire_commit &&
+                    (mem_wb.retire_action == RETIRE_NORMAL) && mem_wb.wfi;
 assign instret_commit = retire_commit && (mem_wb.retire_action != RETIRE_TRAP);
 
 register_file u_register_file (
@@ -649,6 +671,8 @@ csr_file u_csr_file (
     .mstatus_sum (csr_mstatus_sum),
     .mstatus_mxr (csr_mstatus_mxr),
     .mstatus_tvm (csr_mstatus_tvm),
+    .mstatus_tw  (csr_mstatus_tw),
+    .interrupt_wake(interrupt_wake),
     .trap_to_supervisor(trap_to_supervisor),
     .sret_blocked(csr_sret_blocked),
     .current_privilege(current_privilege)
@@ -753,6 +777,7 @@ always_ff @(posedge clk or negedge reset_n) begin
     id_ex.csr_imm_sel      <= id_csr_imm_sel;
     id_ex.fence_i          <= if_id_page_fault ? 1'b0 : id_fence_i;
     id_ex.sfence_vma       <= if_id_page_fault ? 1'b0 : id_sfence_vma;
+    id_ex.wfi              <= if_id_page_fault ? 1'b0 : id_wfi;
     id_ex.mul_div_req      <= if_id_page_fault ? 1'b0 : id_mul_div_req;
     id_ex.mul_div_op       <= id_mul_div_op;
     id_ex.atomic_req       <= if_id_page_fault ? 1'b0 : id_atomic_req;
@@ -892,6 +917,9 @@ assign ex_illegal_sret = (id_ex.retire_action == RETIRE_SRET) &&
 assign ex_illegal_sfence_vma = id_ex.sfence_vma &&
                                ((current_privilege == PRIVILEGE_U) ||
                                 ((current_privilege == PRIVILEGE_S) && csr_mstatus_tvm));
+assign ex_illegal_wfi = id_ex.wfi &&
+                        ((current_privilege == PRIVILEGE_U) ||
+                         ((current_privilege == PRIVILEGE_S) && csr_mstatus_tw));
 assign ex_system_instruction = {id_ex.csr_addr, id_ex.rs1_addr, id_ex.funct3,
                                 id_ex.rd_addr, OPCODE_SYSTEM};
 
@@ -905,7 +933,7 @@ always_comb begin
   ex_trap = id_ex.trap;
 
   if (ex_illegal_csr_access || ex_illegal_mret || ex_illegal_sret ||
-      ex_illegal_sfence_vma) begin
+      ex_illegal_sfence_vma || ex_illegal_wfi) begin
     ex_retire_action = RETIRE_TRAP;
     ex_trap.mepc = id_ex.pc;
     ex_trap.mcause = {28'h0, TRAP_CAUSE_ILLEGAL_INSTRUCTION};
@@ -956,6 +984,7 @@ always_ff @(posedge clk or negedge reset_n) begin
     ex_mem.csr_wr_data      <= ex_csr_wr_data;
     ex_mem.fence_i          <= id_ex.fence_i;
     ex_mem.sfence_vma       <= id_ex.sfence_vma;
+    ex_mem.wfi              <= id_ex.wfi;
     ex_mem.retire_action    <= ex_retire_action;
     ex_mem.trap             <= ex_trap;
   end
@@ -1085,6 +1114,7 @@ always_ff @(posedge clk or negedge reset_n) begin
     mem_wb.csr_wr_data    <= ex_mem.csr_wr_data;
     mem_wb.fence_i        <= dmem_response_page_fault ? 1'b0 : ex_mem.fence_i;
     mem_wb.sfence_vma     <= dmem_response_page_fault ? 1'b0 : ex_mem.sfence_vma;
+    mem_wb.wfi            <= dmem_response_page_fault ? 1'b0 : ex_mem.wfi;
     mem_wb.retire_action  <= dmem_response_page_fault ? RETIRE_TRAP :
                                                         ex_mem.retire_action;
     if (dmem_response_page_fault) begin

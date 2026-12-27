@@ -37,6 +37,8 @@ module test_bench();
   integer uart_rx_stimulus;
   integer uart_rx_stimulus_valid;
   integer uart_rx_stimulus_file;
+  wire soc_clk = clk_100mhz;
+  wire soc_reset_n = dut.soc_reset_n;
 
   // Mode 0, MSB first. The simulated device returns bytes from the stimulus
   // file while CS0 remains asserted by the test program.
@@ -83,9 +85,6 @@ module test_bench();
   wire [0:0]  ddr3_cs_n;
   wire [1:0]  ddr3_dm;
   wire [0:0]  ddr3_odt;
-
-  wire soc_clk = clk_100mhz;
-  wire soc_reset_n = dut.soc_reset_n;
 
   typedef enum logic [1:0] {
     UART_MON_IDLE = 2'b00,

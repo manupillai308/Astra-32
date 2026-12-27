@@ -18,6 +18,7 @@ module control (
   input  logic [6:0] funct7,
   input  logic [6:0] opcode,
   input  logic [11:0] csr_addr,
+  input  logic [4:0] rs1_addr,
   input  logic [4:0] rs2_addr,
   input  logic [4:0] rd_addr,
 
@@ -39,6 +40,7 @@ module control (
   output logic        csr_imm_sel,
   output logic        fence_i,
   output logic        sfence_vma,
+  output logic        wfi,
   output logic        mul_div_req,
   output mul_div_op_t mul_div_op,
   output logic        atomic_req,
@@ -496,6 +498,12 @@ always_comb begin
             12'h102: begin
                 ctrl_system.retire_action = RETIRE_SRET;
             end
+            12'h105: begin
+                if ((rs1_addr == 5'h0) && (rd_addr == 5'h0)) begin
+                    ctrl_system = '0;
+                    ctrl_system.wfi = 1'b1;
+                end
+            end
             default: begin
             end
         endcase
@@ -550,6 +558,7 @@ assign csr_op            = ctrl.csr_op;
 assign csr_imm_sel       = ctrl.csr_imm_select;
 assign fence_i           = ctrl.fence_i;
 assign sfence_vma        = ctrl.sfence_vma;
+assign wfi               = ctrl.wfi;
 assign mul_div_req       = ctrl.mul_div_req;
 assign mul_div_op        = ctrl.mul_div_op;
 assign atomic_req        = ctrl.atomic_req;

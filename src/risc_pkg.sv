@@ -233,7 +233,8 @@ typedef enum logic [2:0] {
     RETIRE_BARRIER_TRAP_RETURN       = 3'b001,
     RETIRE_BARRIER_INTERRUPT_RECHECK = 3'b010,
     RETIRE_BARRIER_FENCE_I           = 3'b011,
-    RETIRE_BARRIER_SFENCE_VMA        = 3'b100
+    RETIRE_BARRIER_SFENCE_VMA        = 3'b100,
+    RETIRE_BARRIER_WFI               = 3'b101
 } retire_barrier_action_t;
 
 
@@ -256,6 +257,7 @@ typedef struct packed {
     logic      csr_imm_select;      // 1 = use zimm, 0 = use rs1 data
     logic      fence_i;             // Instruction-fetch synchronization
     logic      sfence_vma;          // Address-translation synchronization
+    logic      wfi;                 // Wait for an individually enabled interrupt
     logic      mul_div_req;         // Multi-cycle RV32M operation
     mul_div_op_t mul_div_op;
     logic      atomic_req;          // Multi-transaction RV32A operation
@@ -322,6 +324,7 @@ typedef struct packed {
     logic        csr_imm_sel;
     logic        fence_i;
     logic        sfence_vma;
+    logic        wfi;
     logic        mul_div_req;
     mul_div_op_t mul_div_op;
     logic        atomic_req;
@@ -360,6 +363,7 @@ typedef struct packed {
     logic [31:0] csr_wr_data;
     logic        fence_i;
     logic        sfence_vma;
+    logic        wfi;
     retire_action_t retire_action;
     trap_payload_t trap;
 } ex_mem_t;
@@ -376,6 +380,7 @@ typedef struct packed {
     logic [31:0] csr_wr_data;
     logic        fence_i;
     logic        sfence_vma;
+    logic        wfi;
     retire_action_t retire_action;
     trap_payload_t trap;
 } mem_wb_t;
