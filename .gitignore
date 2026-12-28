@@ -13,3 +13,5 @@ transcript
 *.o
 *.log
 xilinx_project/*
+*.dtb
+firmware/build/opensbi
