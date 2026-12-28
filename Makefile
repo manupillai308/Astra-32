@@ -15,10 +15,10 @@
 SHELL := /bin/bash
 
 # ---- Tooling -----------------------------------------------------
-AS       := riscv64-unknown-elf-as
-CC       := riscv64-unknown-elf-gcc
-LD       := riscv64-unknown-elf-ld
-OBJCOPY  := riscv64-unknown-elf-objcopy
+AS       := riscv64-linux-gnu-as
+CC       := riscv64-linux-gnu-gcc
+LD       := riscv64-linux-gnu-ld
+OBJCOPY  := riscv64-linux-gnu-objcopy
 
 ASFLAGS  := -march=rv32ima_zicsr_zifencei -mabi=ilp32
 CFLAGS   := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -Os \

@@ -1,0 +1,125 @@
+/dts-v1/;
+
+/ {
+	model = "Astra-32 SoC";
+	compatible = "manuspillai,astra32";
+
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	aliases {
+		serial0 = &uart0;
+		spi0 = &spi0;
+		mmc0 = &sdcard0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	/* The hart and all non-DDR peripherals run from this clock. */
+	soc_clock: clock-100mhz {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* mtime increments once per 100 MHz SoC clock cycle. */
+		timebase-frequency = <100000000>;
+
+		cpu0: cpu@0 {
+			compatible = "riscv";
+			device_type = "cpu";
+			reg = <0>;
+			status = "okay";
+			clock-frequency = <100000000>;
+
+			/* Keep the legacy string for software predating split ISA properties. */
+			riscv,isa = "rv32ima_zicntr_zicsr_zifencei";
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "m", "a", "zicntr", "zicsr",
+			                       "zifencei";
+			mmu-type = "riscv,sv32";
+
+			cpu0_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				interrupt-controller;
+				#interrupt-cells = <1>;
+			};
+		};
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x10000000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		bootrom@0 {
+			compatible = "manuspillai,astra32-bootrom";
+			reg = <0x00000000 0x00001000>;
+			read-only;
+		};
+
+		clint0: timer@2000000 {
+			compatible = "riscv,clint0";
+			reg = <0x02000000 0x00010000>;
+			interrupts-extended = <&cpu0_intc 3>,
+			                      <&cpu0_intc 7>;
+		};
+
+		plic: interrupt-controller@c000000 {
+			compatible = "sifive,plic-1.0.0";
+			reg = <0x0c000000 0x00400000>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+			riscv,ndev = <8>;
+
+			/* Context 0 is M-mode; context 1 is S-mode. */
+			interrupts-extended = <&cpu0_intc 11>,
+			                      <&cpu0_intc 9>;
+		};
+
+		uart0: serial@10000010 {
+			compatible = "manuspillai,astra32-uart";
+			reg = <0x10000010 0x00000010>;
+			interrupt-parent = <&plic>;
+			interrupts = <1>;
+			clock-frequency = <100000000>;
+			current-speed = <115200>;
+			status = "okay";
+		};
+
+		spi0: spi@10001000 {
+			compatible = "sifive,spi0";
+			reg = <0x10001000 0x00000080>;
+			interrupt-parent = <&plic>;
+			interrupts = <2>;
+			clocks = <&soc_clock>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			sifive,fifo-depth = <8>;
+			sifive,max-bits-per-word = <8>;
+			status = "okay";
+
+			sdcard0: mmc@0 {
+				compatible = "mmc-spi-slot";
+				reg = <0>;
+				spi-max-frequency = <25000000>;
+				voltage-ranges = <3300 3300>;
+				broken-cd;
+				disable-wp;
+			};
+		};
+	};
+};
