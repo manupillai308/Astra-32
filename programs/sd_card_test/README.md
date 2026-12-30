@@ -18,8 +18,8 @@ The SPI controller is mapped at `0x1000_1000`. The SD card uses `CSID=0`.
 | `CSDEF` | `0x14` | `3`, both chip-select outputs inactive-high |
 | `CSMODE` | `0x18` | `3` for OFF, `2` for HOLD, `0` for AUTO |
 | `FMT` | `0x40` | 8-bit, MSB-first, full-duplex |
-| `TXDATA` | `0x48` | Byte to transmit |
-| `RXDATA` | `0x4c` | Received byte; bit 31 is set when empty |
+| `TXDATA` | `0x48` | Read bit 31: TX FIFO full. Write bits 7:0: enqueue a byte. |
+| `RXDATA` | `0x4c` | Read bit 31: RX FIFO empty. If clear, bits 7:0 contain the dequeued byte. |
 
 The SPI clock is:
 
@@ -27,8 +27,46 @@ The SPI clock is:
 SCK = 100 MHz / (2 * (SCKDIV + 1))
 ```
 
-Every transmitted byte also produces one received byte. The program must read
-`RXDATA` after every byte so the eight-byte RX FIFO does not overflow.
+## Reading and writing SPI bytes
+
+The controller generates SCK when it transmits a queued byte. In full-duplex
+mode, the same eight clocks send one byte on MOSI and receive one on MISO.
+Reading `RXDATA` alone does not generate clocks.
+
+### How a write works
+
+1. The CPU reads `TXDATA` to check **bit 31 (full)**. A set bit means all eight
+   FIFO slots are occupied. The controller ignores writes while full, so the
+   CPU polls until the bit clears. A free slot does not mean the wire is idle.
+2. The CPU writes the outgoing byte to bits 7:0 of `TXDATA`. The controller
+   queues it. When it reaches the front, the controller shifts it out on MOSI
+   and samples MISO on the same eight clocks.
+3. The CPU polls `RXDATA` while **bit 31 (empty)** is set. The first read with
+   bit 31 clear removes the oldest received byte and returns it in bits 7:0.
+   During an SD command frame the test discards that byte. Leaving it queued
+   would make the next read return old data and could eventually fill the RX FIFO.
+
+### How a read works
+
+1. The CPU waits for TX space just as it does for a write. If it only polled
+   an empty RX FIFO, the card would never get the clocks needed to reply.
+2. Instead of a command byte, the CPU queues `0xFF`. This keeps MOSI high
+   while the controller clocks in eight bits from the card.
+3. The CPU polls `RXDATA` and **keeps the low eight bits of the first read
+   with bit 31 clear**. Reading again would pop another byte. A returned
+   `0xFF` is valid SPI data, not an empty FIFO.
+
+The test waits for one received byte before sending the next. Starting with
+an empty RX FIFO, this means each received byte belongs to the transfer just
+started. If several bytes are queued, the replies must be drained in order.
+
+### From bytes to an SD transaction
+
+The test holds CS low across the six command bytes and the response. While
+waiting for the response, it sends dummy bytes repeatedly: a received `0xFF`
+means the card has not answered yet. For a successful single-block read,
+the test then waits for the `0xFE` data token, receives 512 data bytes and
+two CRC bytes, releases CS, and sends eight more clocks with CS high.
 
 ## Command Frame
 
