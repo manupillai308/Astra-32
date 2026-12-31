@@ -6,6 +6,9 @@
   "runArgs": [
     "--mac-address=5a:41:e0:5b:ba:b7"
   ],
+  "mounts": [
+    "source=astra32-linux,target=${containerWorkspaceFolder}/firmware/linux,type=volume,volume-nocopy"
+  ],
   "customizations": {
     "vscode": {
       "extensions": [

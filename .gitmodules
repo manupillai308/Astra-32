@@ -1,3 +1,6 @@
 [submodule "firmware/opensbi"]
 	path = firmware/opensbi
 	url = https://github.com/manupillai308/opensbi.git
+[submodule "firmware/linux"]
+	path = firmware/linux
+	url = https://github.com/manupillai308/linux.git
