@@ -3,6 +3,7 @@ import risc_pkg::*;
 module mul_div (
   input  logic        clk,
   input  logic        reset_n,
+  input  logic        cancel,
 
   input  logic        req,
   output logic        ready,
@@ -47,7 +48,7 @@ logic [31:0] div_quotient_next;
 logic [31:0] div_signed_quotient;
 logic [31:0] div_signed_remainder;
 
-assign ready = (state_q == MULDIV_IDLE);
+assign ready = (state_q == MULDIV_IDLE) && !cancel;
 
 always_comb begin
   lhs_is_signed = (op == MULDIV_MULH) || (op == MULDIV_MULHSU) ||
@@ -96,6 +97,11 @@ always_ff @(posedge clk or negedge reset_n) begin
     div_return_remainder_q <= 1'b0;
     resp_valid <= 1'b0;
     result <= 32'h0;
+  end else if (cancel) begin
+    // Cancellation wins over both request acceptance and completion.
+    state_q <= MULDIV_IDLE;
+    iteration_q <= 6'h0;
+    resp_valid <= 1'b0;
   end else begin
     resp_valid <= 1'b0;
 

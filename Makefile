@@ -6,9 +6,8 @@
 #   make asm                 assemble all tests/*/*.s -> .mem
 #   make program PROGRAM=... build one programs/* program -> .mem
 #   make programs            build every program -> .mem
-#   make run TEST=fibonacci  run one LED self-checking test
-#   make test                run every LED self-checking test
-#   make test-spi-rtl        run the standalone SPI controller tests
+#   make run TEST=<name>     run one assembly or SystemVerilog test
+#   make test                run standalone SV and LED self-checking tests
 #   make clean               remove build artefacts
 # ============================================================
 
@@ -27,14 +26,19 @@ CFLAGS   := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -Os \
             -msmall-data-limit=0
 LDFLAGS  := -m elf32lriscv -T tests/link.ld
 
-VSIM     := vsim -c -voptargs="+acc" -do "run -all; quit"
+VSIM     := vsim -c -voptargs="+acc" -onfinish exit -do "run -all; quit -code 0"
 SIM_TOP  := work.test_bench_data_memory
 
 # ---- Sources -----------------------------------------------------
 SRC      := $(wildcard src/*.sv)
 
 # Each subdir of tests/ containing a .s file is a test.
-TESTS    := $(notdir $(patsubst %/,%,$(dir $(wildcard tests/*/*.s))))
+ASM_TESTS := $(notdir $(patsubst %/,%,$(dir $(wildcard tests/*/*.s))))
+
+# Standalone testbenches use the same module name as their filename.
+SV_TEST_SRC := $(wildcard tests/*.sv)
+SV_TESTS := $(basename $(notdir $(SV_TEST_SRC)))
+TESTS := $(sort $(ASM_TESTS) $(SV_TESTS))
 
 # Each program directory contains a same-named assembly or C source file.
 ASM_PROGRAMS := $(notdir $(patsubst %/,%,$(dir $(wildcard programs/*/*.s))))
@@ -50,14 +54,28 @@ all: test
 .PHONY: build
 build:
 	@vlib work 2>/dev/null || true
-	@vlog -sv src/risc_pkg.sv $(SRC)
+	@vlog -sv src/risc_pkg.sv $(SRC) $(SV_TEST_SRC)
 
-# ---- Standalone peripheral tests ---------------------------------
-.PHONY: test-spi-rtl
-test-spi-rtl:
-	@vlib work_spi 2>/dev/null || true
-	@vlog -sv -work work_spi src/mmio_spi.sv tests/mmio_spi_tb.sv
-	@vsim -c -voptargs="+acc" -do "run -all; quit" work_spi.mmio_spi_tb
+# Shared setup keeps single-test runs and the full suite on the same path.
+define TEST_SETUP
+setup_test() { \
+  sim_args=(); \
+  if [ -f "tests/$$1.sv" ]; then \
+    sim_top="work.$$1"; log="tests/$$1.log"; \
+  else \
+    sim_top="$(SIM_TOP)"; log="tests/$$1/sim.log"; \
+    sim_args+=("+PROGRAM=tests/$$1/$$1.mem"); \
+    case "$$1" in \
+      mmio_uart_rx_poll) sim_args+=("+UART_RX_BYTE=41") ;; \
+      mmio_uart_rx_interrupt) sim_args+=("+UART_RX_BYTE=5a") ;; \
+    esac; \
+    if [ -f "tests/$$1/spi_rx.hex" ]; then \
+      sim_args+=("+SPI_RX_FILE=tests/$$1/spi_rx.hex"); \
+    fi; \
+  fi; \
+  rm -f "$$log"; \
+}
+endef
 
 # ---- Assemble all .s -> .mem -------------------------------------
 # Per-test rules generated via eval so dependency tracking works.
@@ -69,10 +87,10 @@ tests/$(1)/$(1).mem: tests/$(1)/$(1).s tests/link.ld
 	@od -An -tx4 -v -w4 tests/$(1)/$(1).bin > tests/$(1)/$(1).mem
 	@echo "[ASM]  $(1)"
 endef
-$(foreach t,$(TESTS),$(eval $(call ASM_template,$(t))))
+$(foreach t,$(ASM_TESTS),$(eval $(call ASM_template,$(t))))
 
 .PHONY: asm
-asm: $(foreach t,$(TESTS),tests/$(t)/$(t).mem)
+asm: $(foreach t,$(ASM_TESTS),tests/$(t)/$(t).mem)
 
 # ---- Assemble standalone FPGA programs --------------------------
 define PROGRAM_ASM_template
@@ -113,46 +131,43 @@ programs: $(foreach p,$(PROGRAMS),programs/$(p)/$(p).mem)
 # ---- Run a single test -------------------------------------------
 .PHONY: run
 run: build
-	@if [ -z "$(TEST)" ]; then \
+	@if [ -z "$(TEST)" ] || [ -z "$(filter $(TEST),$(TESTS))" ]; then \
 	  echo "Usage: make run TEST=<name>  (one of: $(TESTS))"; exit 1; \
 	fi
-	@$(MAKE) -s tests/$(TEST)/$(TEST).mem
-	@rm -f tests/$(TEST)/sim.log
-	@uart_arg=""; \
-	case "$(TEST)" in \
-	  mmio_uart_rx_poll) uart_arg="+UART_RX_BYTE=41" ;; \
-	  mmio_uart_rx_interrupt) uart_arg="+UART_RX_BYTE=5a" ;; \
-	esac; \
-	$(VSIM) +PROGRAM=tests/$(TEST)/$(TEST).mem $$uart_arg $(if $(wildcard tests/$(TEST)/spi_rx.hex),+SPI_RX_FILE=tests/$(TEST)/spi_rx.hex) $(SIM_TOP)
+	@if [ ! -f "tests/$(TEST).sv" ]; then \
+	  $(MAKE) -s tests/$(TEST)/$(TEST).mem; \
+	fi
+	@$(TEST_SETUP); \
+	setup_test "$(TEST)"; \
+	$(VSIM) "$${sim_args[@]}" "$$sim_top" 2>&1 | tee "$$log"; \
+	sim_status=$${PIPESTATUS[0]}; \
+	test $$sim_status -eq 0 && grep -q '\[PASS\]' "$$log" && \
+	  ! grep -Eq '\[FAIL\]|\*\* (Fatal|Error):' "$$log"
 
 # ---- Full regression ---------------------------------------------
-# Runs every LED self-checking test and prints pass/fail summary.
+# Runs every discovered test and prints one combined pass/fail summary.
 # Exits non-zero if any test fails (so CI can pick it up later).
 .PHONY: test
 test: build asm
-	@pass=0; fail=0; failed=""; \
+	@$(TEST_SETUP); \
+	pass=0; fail=0; \
 	for t in $(TESTS); do \
-	  rm -f tests/$$t/sim.log; \
-	  uart_arg=""; \
-	  case "$$t" in \
-	    mmio_uart_rx_poll) uart_arg="+UART_RX_BYTE=41" ;; \
-	    mmio_uart_rx_interrupt) uart_arg="+UART_RX_BYTE=5a" ;; \
-	  esac; \
-	  spi_arg=""; if [ -f tests/$$t/spi_rx.hex ]; then spi_arg="+SPI_RX_FILE=tests/$$t/spi_rx.hex"; fi; \
-	  $(VSIM) +PROGRAM=tests/$$t/$$t.mem $$uart_arg $$spi_arg $(SIM_TOP) > tests/$$t/sim.log 2>&1; \
+	  setup_test "$$t"; \
+	  $(VSIM) "$${sim_args[@]}" "$$sim_top" > "$$log" 2>&1; \
 	  sim_status=$$?; \
 	  ok=1; \
 	  if [ $$sim_status -ne 0 ]; then \
 	    ok=0; \
 	  fi; \
-	  if ! grep -q "\\[PASS\\]" tests/$$t/sim.log; then \
+	  if ! grep -q '\[PASS\]' "$$log" || \
+	     grep -Eq '\[FAIL\]|\*\* (Fatal|Error):' "$$log"; then \
 	    ok=0; \
 	  fi; \
 	  if [ $$ok -eq 1 ]; then \
 	    echo "[PASS] $$t"; pass=$$((pass+1)); \
 	  else \
-	    echo "[FAIL] $$t  (see tests/$$t/sim.log)"; \
-	    fail=$$((fail+1)); failed="$$failed $$t"; \
+	    echo "[FAIL] $$t  (see $$log)"; \
+	    fail=$$((fail+1)); \
 	  fi; \
 	done; \
 	echo "---------------------------------------------"; \
@@ -164,6 +179,7 @@ test: build asm
 clean:
 	rm -rf work work_spi transcript vsim.wlf
 	rm -f  tests/*/sim.log
+	rm -f  tests/*.log
 	rm -f  tests/*/*.o tests/*/*.elf tests/*/*.bin
 	rm -f  programs/*/*.o programs/*/*.elf programs/*/*.bin
 	# .mem files are kept; remove with `make distclean` if desired

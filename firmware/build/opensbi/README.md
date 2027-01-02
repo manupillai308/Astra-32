@@ -26,6 +26,8 @@ make -C firmware/opensbi \
   PLATFORM_RISCV_ISA=rv32ima_zicntr_zicsr_zifencei \
   FW_TEXT_START=0x80000000 \
   FW_FDT_PATH="$PWD/firmware/device_tree/astra32.dtb" \
+  FW_PAYLOAD_PATH="$PWD/firmware/build/linux/arch/riscv/boot/Image" \
+  FW_PAYLOAD_FDT_OFFSET=0x08000000 \
   -j"$(nproc)"
 ```
 
@@ -37,3 +39,19 @@ firmware/build/opensbi/platform/generic/firmware/
 
 For `fw_jump.bin`, OpenSBI starts at `0x80000000` and jumps to the next-stage
 program at `0x80400000`.
+
+```bash
+python3 firmware/build_boot_image.py
+
+img=firmware/build/astra32-boot.img
+
+diskutil unmountDisk /dev/disk6 &&
+sudo dd if="$img" of=/dev/rdisk6s1 bs=512 &&
+sync
+
+Verify before ejecting:
+
+sudo dd if=/dev/rdisk6s1 bs=512 count=77148 |
+  cmp "$img" - &&
+echo "SD card image verified"
+```

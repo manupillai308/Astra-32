@@ -192,6 +192,7 @@ logic        dmem_response_page_fault;
 logic [31:0] dmem_response_fault_addr;
 logic        memory_complete;
 logic        mul_div_unit_req;
+logic        mul_div_cancel;
 logic        mul_div_unit_ready;
 logic        mul_div_resp_valid;
 logic        mul_div_fire;
@@ -341,7 +342,9 @@ assign interrupt_request = irq_valid &&
                            !memory_stall && !execute_stall &&
                            (!ex_mem.valid || (ex_mem.retire_action == RETIRE_NORMAL));
 assign interrupt_take = interrupt_request && !fetch_transaction_stall;
-assign branch_redirect_fire = branch_redirect && !memory_stall && !fetch_transaction_stall;
+// Keep the redirecting instruction in EX/MEM until MEM/WB can capture it.
+assign branch_redirect_fire = branch_redirect && !memory_stall &&
+                              !fetch_transaction_stall && !execute_stall;
 assign retire_barrier_resume_redirect =
     (retire_barrier_state_q == RETIRE_BARRIER_RECHECK) && !irq_valid;
 assign redirect_fire = trap_redirect || mret_redirect || sret_redirect || interrupt_take ||
@@ -821,15 +824,17 @@ always_comb begin
   endcase
 end
 
+assign mul_div_cancel = redirect_fire || retire_squash;
 assign mul_div_unit_req = id_ex.valid && id_ex.mul_div_req &&
                           !mul_div_inflight_q && !mul_div_done_q &&
-                          !redirect_fire && !retire_squash;
+                          !mul_div_cancel;
 assign mul_div_fire = mul_div_unit_req && mul_div_unit_ready;
 assign ex_mul_div_result = mul_div_done_q ? mul_div_done_result_q : mul_div_result;
 
 mul_div u_mul_div (
     .clk        (clk),
     .reset_n    (reset_n),
+    .cancel     (mul_div_cancel),
     .req        (mul_div_unit_req),
     .ready      (mul_div_unit_ready),
     .op         (id_ex.mul_div_op),
@@ -844,6 +849,10 @@ always_ff @(posedge clk or negedge reset_n) begin
     mul_div_inflight_q <= 1'b0;
     mul_div_done_q <= 1'b0;
     mul_div_done_result_q <= 32'h0;
+  end else if (mul_div_cancel) begin
+    // The owning ID/EX instruction was squashed; discard buffered completion.
+    mul_div_inflight_q <= 1'b0;
+    mul_div_done_q <= 1'b0;
   end else begin
     if (mul_div_fire) begin
       mul_div_inflight_q <= 1'b1;
